@@ -18,6 +18,10 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      
+      - name: Check project files
+        shell: pwsh
+        run: Get-ChildItem -Recurse -Include *.sln,*.csproj | Select-Object FullName
 
       - name: Find .NET solution or project
         id: dotnet-project
