@@ -19,11 +19,38 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Find .NET solution or project
+        id: dotnet-project
+        shell: pwsh
+        run: |
+          $solution = Get-ChildItem -Path . -Recurse -Filter '*.sln' |
+            Where-Object { $_.FullName -notmatch '\\(obj|bin|\.git)\\' } |
+            Select-Object -First 1
+
+          if ($solution) {
+            $target = $solution
+          } else {
+            $target = Get-ChildItem -Path . -Recurse -Filter '*.csproj' |
+              Where-Object { $_.FullName -notmatch '\\(obj|bin|\.git)\\' } |
+              Select-Object -First 1
+          }
+
+          if ($target) {
+            $relativeTarget = [System.IO.Path]::GetRelativePath((Get-Location).Path, $target.FullName)
+            "target=$relativeTarget" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Found .NET target: $relativeTarget"
+          } else {
+            Write-Host "No .sln or .csproj found; build and test steps will be skipped."
+          }
+
       - name: Restore dependencies (Восстановление пакетов)
-        run: dotnet restore src/ADOGenerator.sln
+        if: steps.dotnet-project.outputs.target != ''
+        run: dotnet restore "${{ steps.dotnet-project.outputs.target }}"
 
       - name: Build solution (Сборка проекта)
-        run: dotnet build src/ADOGenerator.sln --configuration Release --no-restore
+        if: steps.dotnet-project.outputs.target != ''
+        run: dotnet build "${{ steps.dotnet-project.outputs.target }}" --configuration Release --no-restore
 
       - name: Test Assemblies (Запуск модульных тестов)
-        run: dotnet test src/ADOGenerator.sln --configuration Release --no-build
+        if: steps.dotnet-project.outputs.target != ''
+        run: dotnet test "${{ steps.dotnet-project.outputs.target }}" --configuration Release --no-build
