@@ -14,11 +14,35 @@ jobs:
       - name: Get sources (Получение исходного кода)
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-      
+      - name: Setup .NET 8 SDK (self-hosted safe)
+        shell: pwsh
+        run: |
+          $sdkDir = Join-Path $env:RUNNER_TEMP "dotnet"
+          $hasSdk8 = $false
+
+          if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+            $sdks = dotnet --list-sdks 2>$null
+            if ($sdks -match '^8\.0\.') {
+              $hasSdk8 = $true
+              Write-Host "Found preinstalled .NET 8 SDK:"
+              $sdks | ForEach-Object { Write-Host "  $_" }
+            }
+          }
+
+          if (-not $hasSdk8) {
+            New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+            $installScript = Join-Path $env:RUNNER_TEMP "dotnet-install.ps1"
+            Invoke-WebRequest -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installScript
+            & $installScript -Channel 8.0 -Quality ga -InstallDir $sdkDir -NoPath
+
+            "DOTNET_ROOT=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "$sdkDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            $env:DOTNET_ROOT = $sdkDir
+            $env:PATH = "$sdkDir;$env:PATH"
+          }
+
+          dotnet --info
+
       - name: Check project files
         shell: pwsh
         run: Get-ChildItem -Recurse -Include *.sln,*.csproj | Select-Object FullName
