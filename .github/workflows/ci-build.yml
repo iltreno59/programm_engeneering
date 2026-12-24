@@ -15,8 +15,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup .NET 8 SDK (self-hosted safe)
-        shell: pwsh
+        shell: powershell
         run: |
+          $ErrorActionPreference = 'Stop'
           $sdkDir = Join-Path $env:RUNNER_TEMP "dotnet"
           $hasSdk8 = $false
 
@@ -35,8 +36,8 @@ jobs:
             Invoke-WebRequest -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installScript
             & $installScript -Channel 8.0 -Quality ga -InstallDir $sdkDir -NoPath
 
-            "DOTNET_ROOT=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            "$sdkDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_ROOT=$sdkDir"
+            Add-Content -Path $env:GITHUB_PATH -Value $sdkDir
             $env:DOTNET_ROOT = $sdkDir
             $env:PATH = "$sdkDir;$env:PATH"
           }
@@ -44,13 +45,14 @@ jobs:
           dotnet --info
 
       - name: Check project files
-        shell: pwsh
-        run: Get-ChildItem -Recurse -Include *.sln,*.csproj | Select-Object FullName
+        shell: powershell
+        run: Get-ChildItem -Recurse -Include *.sln,*.csproj | Select-Object -ExpandProperty FullName
 
       - name: Find .NET solution or project
         id: dotnet-project
-        shell: pwsh
+        shell: powershell
         run: |
+          $ErrorActionPreference = 'Stop'
           $solution = Get-ChildItem -Path . -Recurse -Filter '*.sln' |
             Where-Object { $_.FullName -notmatch '\\(obj|bin|\.git)\\' } |
             Select-Object -First 1
@@ -64,8 +66,9 @@ jobs:
           }
 
           if ($target) {
-            $relativeTarget = [System.IO.Path]::GetRelativePath((Get-Location).Path, $target.FullName)
-            "target=$relativeTarget" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            $rootPath = (Get-Location).Path.TrimEnd('\')
+            $relativeTarget = $target.FullName.Substring($rootPath.Length).TrimStart('\')
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "target=$relativeTarget"
             Write-Host "Found .NET target: $relativeTarget"
           } else {
             Write-Host "No .sln or .csproj found; build and test steps will be skipped."
@@ -73,12 +76,15 @@ jobs:
 
       - name: Restore dependencies (Восстановление пакетов)
         if: steps.dotnet-project.outputs.target != ''
+        shell: powershell
         run: dotnet restore "${{ steps.dotnet-project.outputs.target }}"
 
       - name: Build solution (Сборка проекта)
         if: steps.dotnet-project.outputs.target != ''
+        shell: powershell
         run: dotnet build "${{ steps.dotnet-project.outputs.target }}" --configuration Release --no-restore
 
       - name: Test Assemblies (Запуск модульных тестов)
         if: steps.dotnet-project.outputs.target != ''
+        shell: powershell
         run: dotnet test "${{ steps.dotnet-project.outputs.target }}" --configuration Release --no-build
